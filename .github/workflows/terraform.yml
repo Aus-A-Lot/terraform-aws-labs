@@ -1,0 +1,135 @@
+name: Terraform
+
+# When it runs:
+#  - Pull requests and pushes to main: check every project (format, validate, plan). Changes nothing.
+#  - Run workflow button: plan, then wait for your approval, then apply or destroy one project.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Which project
+        type: choice
+        options: [aws-refresh, aws-vpc-module, aws-k3s-demo]
+      action:
+        description: Build it or tear it down
+        type: choice
+        options: [apply, destroy]
+
+# id-token lets the job ask GitHub for an OIDC token to sign in to AWS. No stored keys.
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  # Your IP comes from a repo secret, so GitHub masks it as *** in the logs
+  TF_VAR_my_ip: ${{ secrets.MY_IP }}
+
+jobs:
+  # ---------------------------------------------------------------
+  # Checks on every pull request and push. Read-only role.
+  # ---------------------------------------------------------------
+  check:
+    name: Check ${{ matrix.project }}
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [aws-refresh, aws-vpc-module, aws-k3s-demo]
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Format check
+        run: terraform fmt -check -recursive
+
+      - name: Init
+        run: terraform init
+
+      - name: Validate
+        run: terraform validate
+
+      - name: Plan
+        run: terraform plan -lock-timeout=60s
+
+  # ---------------------------------------------------------------
+  # Manual run, step 1: show what would change. Read-only role.
+  # ---------------------------------------------------------------
+  plan:
+    name: Plan ${{ inputs.action }} of ${{ inputs.project }}
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ inputs.project }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Init
+        run: terraform init
+
+      - name: Plan
+        run: terraform plan -lock-timeout=60s ${{ inputs.action == 'destroy' && '-destroy' || '' }}
+
+  # ---------------------------------------------------------------
+  # Manual run, step 2: waits for your approval (production
+  # environment), then makes the change. Apply role.
+  # ---------------------------------------------------------------
+  apply:
+    name: ${{ inputs.action }} ${{ inputs.project }}
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: terraform-${{ inputs.project }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: ${{ inputs.project }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_APPLY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Init
+        run: terraform init
+
+      - name: ${{ inputs.action }}
+        run: terraform ${{ inputs.action }} -auto-approve -lock-timeout=60s
