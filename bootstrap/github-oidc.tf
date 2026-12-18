@@ -1,7 +1,10 @@
 # Lets GitHub Actions sign in to AWS with short-lived tokens (OIDC). No access keys stored anywhere.
 
+# GitHub identifies the repo by name AND permanent numeric IDs (owner@id/repo@id).
+# Repos created after July 2026 use this format. The IDs never change, so a deleted
+# and re-created repo with the same name can't take over these roles.
 locals {
-  github_repo = "Aus-A-Lot/terraform-aws-labs"
+  github_sub_prefix = "repo:Aus-A-Lot@62434491/terraform-aws-labs@1502148382"
 }
 
 # Tells AWS to trust tokens issued by GitHub Actions
@@ -24,7 +27,7 @@ resource "aws_iam_role" "github_plan" {
       Action    = "sts:AssumeRoleWithWebIdentity"
       Condition = {
         StringEquals = { "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com" }
-        StringLike   = { "token.actions.githubusercontent.com:sub" = "repo:${local.github_repo}:*" }
+        StringLike   = { "token.actions.githubusercontent.com:sub" = "${local.github_sub_prefix}:*" }
       }
     }]
   })
@@ -73,7 +76,7 @@ resource "aws_iam_role" "github_apply" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-          "token.actions.githubusercontent.com:sub" = "repo:${local.github_repo}:environment:production"
+          "token.actions.githubusercontent.com:sub" = "${local.github_sub_prefix}:environment:production"
         }
       }
     }]
