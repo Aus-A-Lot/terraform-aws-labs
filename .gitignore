@@ -1,0 +1,18 @@
+# Terraform working files (re-created by terraform init)
+.terraform/
+
+# State can contain sensitive account details. Never commit it.
+*.tfstate
+*.tfstate.*
+
+# Local variable values, like your home IP
+*.tfvars
+!*.tfvars.example
+
+# Crash and override files
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
