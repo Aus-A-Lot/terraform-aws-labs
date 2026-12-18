@@ -10,7 +10,7 @@ kind: Deployment
 metadata:
   name: hello
 spec:
-  replicas: 3
+  replicas: 4
   selector:
     matchLabels:
       app: hello
